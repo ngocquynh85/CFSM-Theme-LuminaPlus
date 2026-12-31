@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Shield, RefreshCw } from "lucide-react";
+import { Shield, RefreshCw, ArrowLeft } from "lucide-react";
 import {
   getPrimaryApiBase,
   getJwtToken,
@@ -24,7 +24,7 @@ type Overview = {
   servers: OverviewServer[];
 };
 type SeriesItem = { hour: number; failed: number; success: number };
-type TopItem = { ip?: string; user?: string; count: number };
+type TopItem = { ip?: string; user?: string; count: number; country?: string };
 type EventItem = {
   server_id: string;
   ts: number;
@@ -53,18 +53,42 @@ async function getJson<T>(path: string): Promise<T> {
   return (await resp.json()) as T;
 }
 
-function fmt(ts?: number): string {
-  if (!ts) return "—";
-  return new Date(ts * 1000).toLocaleString("vi-VN", { hour12: false });
+function pad(n: number) {
+  return n < 10 ? `0${n}` : String(n);
 }
 
-function Stat({ label, value, danger, small }: { label: string; value: string | number; danger?: boolean; small?: boolean }) {
+function fmt(ts?: number): string {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fmtLong(ts?: number): string {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function flag(code?: string): string {
+  if (!code) return "";
+  if (code === "LOCAL") return "🏠";
+  if (!/^[A-Z]{2}$/.test(code)) return "";
+  return String.fromCodePoint(...[...code].map((c) => 127397 + c.charCodeAt(0)));
+}
+
+function countryLabel(code?: string): string {
+  if (!code) return "—";
+  if (code === "LOCAL") return "Tailnet";
+  return code;
+}
+
+function Kpi({ label, value, tone, small }: { label: string; value: string | number; tone?: "danger" | "ok"; small?: boolean }) {
   return (
-    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-a)] px-4 py-3">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-tertiary)]">{label}</div>
+    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-a)] px-3 py-2.5">
+      <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-tertiary)]">{label}</div>
       <div
-        className={`mt-1 font-semibold tabular-nums ${small ? "text-[15px]" : "text-[24px]"} ${
-          danger ? "text-[var(--status-offline)]" : "text-[var(--text-primary)]"
+        className={`mt-0.5 font-semibold tabular-nums ${small ? "text-[13px] leading-[22px]" : "text-[22px] leading-[28px]"} ${
+          tone === "danger" ? "text-[var(--status-offline)]" : tone === "ok" ? "text-[var(--status-online)]" : "text-[var(--text-primary)]"
         }`}
       >
         {value}
@@ -73,12 +97,15 @@ function Stat({ label, value, danger, small }: { label: string; value: string | 
   );
 }
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, extra, children }: { title: string; extra?: ReactNode; children: ReactNode }) {
   return (
-    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-a)] p-4">
-      <h3 className="mb-3 text-[13px] font-semibold text-[var(--text-secondary)]">{title}</h3>
+    <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-a)] p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="text-[13px] font-semibold text-[var(--text-secondary)]">{title}</h2>
+        {extra}
+      </div>
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -93,15 +120,12 @@ export function SshGuard() {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [selected, setSelected] = useState("");
 
-  const loadSeries = useCallback(
-    async (serverId: string, h: number) => {
-      const q = new URLSearchParams({ hours: String(h) });
-      if (serverId) q.set("server", serverId);
-      const data = await getJson<{ series: SeriesItem[] }>(`/api/ssh/series?${q.toString()}`);
-      setSeries(data.series || []);
-    },
-    [],
-  );
+  const loadSeries = useCallback(async (serverId: string, h: number) => {
+    const q = new URLSearchParams({ hours: String(h) });
+    if (serverId) q.set("server", serverId);
+    const data = await getJson<{ series: SeriesItem[] }>(`/api/ssh/series?${q.toString()}`);
+    setSeries(data.series || []);
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -139,6 +163,8 @@ export function SshGuard() {
   }, [servers]);
 
   const maxBar = Math.max(1, ...series.map((p) => p.failed || 0));
+  const firstHour = series[0]?.hour;
+  const lastHour = series[series.length - 1]?.hour;
 
   const pickServer = async (id: string) => {
     const next = selected === id ? "" : id;
@@ -151,184 +177,186 @@ export function SshGuard() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-1 pb-10 pt-2">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto w-full max-w-[1000px] px-1 pb-12 pt-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Shield size={20} className="text-[var(--text-primary)]" />
-          <h1 className="text-[20px] font-semibold text-[var(--text-primary)]">SSH Guard</h1>
+          <div className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-a)]">
+            <Shield size={18} />
+          </div>
+          <div>
+            <div className="text-[17px] font-semibold leading-tight text-[var(--text-primary)]">SSH Guard</div>
+            <div className="text-[11px] text-[var(--text-tertiary)]">Đăng nhập & brute-force SSH</div>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <select
             value={hours}
             onChange={(e) => setHours(Number(e.target.value))}
-            className="control-button px-2 py-1 text-[13px]"
+            className="control-button px-2 py-1 text-[12px]"
             aria-label="Khoảng thời gian"
           >
             <option value={24}>24 giờ</option>
             <option value={72}>3 ngày</option>
             <option value={168}>7 ngày</option>
           </select>
-          <button type="button" onClick={() => void loadAll()} disabled={loading} className="control-button px-3 py-1 text-[13px]">
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Làm mới
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            disabled={loading}
+            className="control-button grid h-8 w-8 place-items-center"
+            title="Làm mới"
+            aria-label="Làm mới"
+          >
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
           </button>
-          <Link to="/" className="control-button px-3 py-1 text-[13px]">
-            ← Dashboard
+          <Link to="/" className="control-button flex h-8 items-center gap-1 px-2 text-[12px]">
+            <ArrowLeft size={14} /> Về dashboard
           </Link>
         </div>
       </div>
 
       {error ? (
-        <div className="mb-3 rounded-xl border border-[var(--status-offline)] px-3 py-2 text-[13px] text-[var(--status-offline)]">
+        <div className="mb-3 rounded-xl border border-[var(--status-offline)] px-3 py-2 text-[12px] text-[var(--status-offline)]">
           {error}
         </div>
       ) : null}
 
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Fail" value={totals.failed} danger />
-        <Stat label="Success" value={totals.success} />
-        <Stat label="Invalid user" value={totals.invalid_user} />
-        <Stat label="Login gần nhất" value={events.length ? fmt(events[0].ts) : "—"} small />
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Kpi label="Fail" value={totals.failed} tone="danger" />
+        <Kpi label="Success" value={totals.success} tone="ok" />
+        <Kpi label="Invalid user" value={totals.invalid_user} />
+        <Kpi label="Login gần nhất" value={events.length ? fmt(events[0].ts) : "—"} small />
       </div>
 
-      <div className="mb-3 grid gap-3 md:grid-cols-2">
-        <Panel title="Máy">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-[13px]">
-              <thead>
-                <tr className="text-left text-[var(--text-tertiary)]">
-                  <th className="pb-2 font-medium">Máy</th>
-                  <th className="pb-2 text-right font-medium">Fail</th>
-                  <th className="pb-2 text-right font-medium">IP</th>
-                  <th className="pb-2 text-right font-medium">Success</th>
-                  <th className="pb-2 text-right font-medium">Login cuối</th>
-                </tr>
-              </thead>
-              <tbody>
-                {servers.map((s) => (
-                  <tr
-                    key={s.id}
-                    onClick={() => void pickServer(s.id)}
-                    className={`cursor-pointer border-t border-[var(--border-subtle)] ${
-                      selected === s.id ? "bg-[var(--surface-b)]" : ""
-                    }`}
-                  >
-                    <td className="py-2 text-[var(--text-primary)]">{s.name}</td>
-                    <td className="py-2 text-right tabular-nums text-[var(--status-offline)]">{s.failed}</td>
-                    <td className="py-2 text-right tabular-nums">{s.unique_ips}</td>
-                    <td className="py-2 text-right tabular-nums">{s.success}</td>
-                    <td className="py-2 text-right text-[12px] text-[var(--text-tertiary)]">
-                      {s.last_success ? fmt(s.last_success) : "—"}
-                    </td>
-                  </tr>
-                ))}
-                {servers.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-6 text-center text-[var(--text-tertiary)]">
-                      Chưa có dữ liệu
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
+      <div className="mb-3">
+        <div className="mb-1.5 flex items-center justify-between">
+          <h2 className="text-[13px] font-semibold text-[var(--text-secondary)]">Máy</h2>
+          <span className="text-[11px] text-[var(--text-tertiary)]">chạm để xem biểu đồ</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {servers.map((s) => {
+            const active = selected === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => void pickServer(s.id)}
+                className={`rounded-2xl border p-2.5 text-left transition ${
+                  active
+                    ? "border-[var(--text-primary)] bg-[var(--surface-b)]"
+                    : "border-[var(--border-subtle)] bg-[var(--surface-a)]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-[12px] font-medium text-[var(--text-primary)]">{s.name}</span>
+                  <span className="shrink-0 text-[10px] text-[var(--text-tertiary)]">
+                    {s.last_success ? fmt(s.last_success) : "—"}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-end justify-between">
+                  <div className="text-[20px] font-semibold leading-none tabular-nums text-[var(--status-offline)]">
+                    {s.failed}
+                  </div>
+                  <div className="text-right text-[10px] leading-4 text-[var(--text-tertiary)]">
+                    {s.unique_ips} IP
+                    <br />
+                    {s.success} success
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+          {servers.length === 0 ? (
+            <div className="col-span-full py-6 text-center text-[12px] text-[var(--text-tertiary)]">Chưa có dữ liệu</div>
+          ) : null}
+        </div>
+      </div>
 
-        <Panel title={`Biểu đồ theo giờ — ${selected ? nameOf(selected) : "tất cả"}`}>
-          <div className="flex h-[220px] items-end gap-[2px]">
+      <div className="mb-3">
+        <Section
+          title={`Biểu đồ theo giờ${selected ? ` — ${nameOf(selected)}` : ""}`}
+          extra={<span className="text-[10px] text-[var(--text-tertiary)]">cột đỏ: fail</span>}
+        >
+          <div className="flex h-[130px] items-end gap-[2px]">
             {series.map((p) => (
               <div
                 key={p.hour}
-                className="group relative flex h-full flex-1 items-end"
-                title={`${fmt(p.hour)} — fail ${p.failed}, success ${p.success}`}
+                className="flex h-full flex-1 items-end"
+                title={`${fmtLong(p.hour)} — fail ${p.failed}, success ${p.success}`}
               >
                 <div
-                  className="w-full rounded-t bg-[var(--status-offline)] opacity-80"
+                  className="w-full rounded-t-[2px] bg-[var(--status-offline)] opacity-80"
                   style={{ height: `${Math.max(2, Math.round(((p.failed || 0) / maxBar) * 100))}%` }}
                 />
               </div>
             ))}
             {series.length === 0 ? (
-              <div className="w-full text-center text-[13px] text-[var(--text-tertiary)]">Không có dữ liệu</div>
+              <div className="w-full self-center text-center text-[12px] text-[var(--text-tertiary)]">Không có dữ liệu</div>
             ) : null}
           </div>
-        </Panel>
+          {series.length > 0 ? (
+            <div className="mt-1 flex justify-between text-[10px] text-[var(--text-tertiary)]">
+              <span>{fmt(firstHour)}</span>
+              <span>{fmt(lastHour)}</span>
+            </div>
+          ) : null}
+        </Section>
       </div>
 
       <div className="mb-3 grid gap-3 md:grid-cols-2">
-        <Panel title="Top IP fail">
-          <table className="w-full text-[13px]">
-            <tbody>
-              {topIps.map((it) => (
-                <tr key={it.ip} className="border-t border-[var(--border-subtle)]">
-                  <td className="py-1.5 font-mono">{it.ip}</td>
-                  <td className="py-1.5 text-right tabular-nums">{it.count}</td>
-                </tr>
-              ))}
-              {topIps.length === 0 ? (
-                <tr>
-                  <td className="py-3 text-center text-[var(--text-tertiary)]">Không có</td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </Panel>
-        <Panel title="Top user fail">
-          <table className="w-full text-[13px]">
-            <tbody>
-              {topUsers.map((it) => (
-                <tr key={it.user} className="border-t border-[var(--border-subtle)]">
-                  <td className="py-1.5 font-mono">{it.user}</td>
-                  <td className="py-1.5 text-right tabular-nums">{it.count}</td>
-                </tr>
-              ))}
-              {topUsers.length === 0 ? (
-                <tr>
-                  <td className="py-3 text-center text-[var(--text-tertiary)]">Không có</td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </Panel>
+        <Section title="Top IP fail">
+          <ul className="divide-y divide-[var(--border-subtle)] text-[12px]">
+            {topIps.map((it) => (
+              <li key={it.ip} className="flex items-center gap-2 py-1.5">
+                <span className="w-[34px] shrink-0 text-[11px] text-[var(--text-tertiary)]">
+                  {flag(it.country)} {it.country && it.country !== "LOCAL" ? it.country : ""}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-mono">{it.ip}</span>
+                <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">{it.count}</span>
+              </li>
+            ))}
+            {topIps.length === 0 ? <li className="py-3 text-center text-[var(--text-tertiary)]">Không có</li> : null}
+          </ul>
+        </Section>
+        <Section title="Top user fail">
+          <ul className="divide-y divide-[var(--border-subtle)] text-[12px]">
+            {topUsers.map((it) => (
+              <li key={it.user} className="flex items-center gap-2 py-1.5">
+                <span className="min-w-0 flex-1 truncate font-mono">{it.user}</span>
+                <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">{it.count}</span>
+              </li>
+            ))}
+            {topUsers.length === 0 ? <li className="py-3 text-center text-[var(--text-tertiary)]">Không có</li> : null}
+          </ul>
+        </Section>
       </div>
 
-      <Panel title="Login gần đây">
-        <div className="overflow-x-auto">
-          <table className="w-full text-[13px]">
-            <thead>
-              <tr className="text-left text-[var(--text-tertiary)]">
-                <th className="pb-2 font-medium">Thời gian</th>
-                <th className="pb-2 font-medium">Máy</th>
-                <th className="pb-2 font-medium">User</th>
-                <th className="pb-2 font-medium">IP</th>
-                <th className="pb-2 font-medium">Quốc gia</th>
-                <th className="pb-2 font-medium">Method</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((ev, idx) => (
-                <tr
-                  key={idx}
-                  className={`border-t border-[var(--border-subtle)] ${ev.is_new_ip ? "text-amber-400" : ""}`}
-                >
-                  <td className="py-1.5 text-[12px] text-[var(--text-tertiary)]">{fmt(ev.ts)}</td>
-                  <td className="py-1.5">{nameOf(ev.server_id)}</td>
-                  <td className="py-1.5 font-mono">{ev.user}</td>
-                  <td className="py-1.5 font-mono">{ev.ip}</td>
-                  <td className="py-1.5">{ev.country === "LOCAL" ? "Tailnet" : ev.country || "—"}</td>
-                  <td className="py-1.5">{ev.method}</td>
-                </tr>
-              ))}
-              {events.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-4 text-center text-[var(--text-tertiary)]">
-                    Chưa có login nào
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
+      <Section title="Login gần đây">
+        <ul className="divide-y divide-[var(--border-subtle)]">
+          {events.map((ev, idx) => (
+            <li key={idx} className="flex items-start gap-2 py-1.5 text-[12px]">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <span className="font-medium text-[var(--text-primary)]">{ev.user}</span>
+                  <span className="truncate font-mono text-[11px] text-[var(--text-secondary)]">{ev.ip}</span>
+                  <span className="text-[11px] text-[var(--text-tertiary)]">
+                    {flag(ev.country)} {countryLabel(ev.country)}
+                  </span>
+                  {ev.is_new_ip ? (
+                    <span className="rounded bg-amber-500/15 px-1 text-[10px] font-medium text-amber-500">MỚI</span>
+                  ) : null}
+                </div>
+                <div className="truncate text-[10px] text-[var(--text-tertiary)]">
+                  {nameOf(ev.server_id)} · {ev.method} · {fmtLong(ev.ts)}
+                </div>
+              </div>
+            </li>
+          ))}
+          {events.length === 0 ? (
+            <li className="py-4 text-center text-[12px] text-[var(--text-tertiary)]">Chưa có login nào</li>
+          ) : null}
+        </ul>
+      </Section>
     </div>
   );
 }
