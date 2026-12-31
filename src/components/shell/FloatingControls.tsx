@@ -1,6 +1,6 @@
 import { t, type MessageKey } from "@/i18n";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, Grid3x3, LayoutGrid, List, Monitor, Palette, Rows3, Settings, SlidersHorizontal, Sun, Moon } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Grid3x3, LayoutGrid, List, Monitor, Palette, Rows3, Settings, Shield, SlidersHorizontal, Sun, Moon } from "lucide-react";
 import { Link } from "react-router-dom";
 import { usePreferences } from "@/hooks/usePreferences";
 import { useViewMode } from "@/hooks/useViewMode";
@@ -167,6 +167,14 @@ export function FloatingControls({
               </a>
             )}
           </div>
+          <Link
+            to="/ssh"
+            aria-label="SSH Guard"
+            title="SSH Guard"
+            className="control-button grid h-9 w-9 place-items-center"
+          >
+            <Shield size={16} />
+          </Link>
           <button
             type="button"
             className="control-button floating-controls-trigger grid h-9 w-9 place-items-center"

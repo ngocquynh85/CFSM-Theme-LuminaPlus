@@ -15,6 +15,9 @@ const Assets = lazy(() =>
 const NotFound = lazy(() =>
   import("@/pages/NotFound").then((m) => ({ default: m.NotFound })),
 );
+const SshGuard = lazy(() =>
+  import("@/pages/SshGuard").then((m) => ({ default: m.SshGuard })),
+);
 
 function LoadingFallback() {
   return (
@@ -57,6 +60,10 @@ export const router = createHashRouter([
       {
         path: "assets",
         element: suspended(<Assets />),
+      },
+      {
+        path: "ssh",
+        element: suspended(<SshGuard />),
       },
       {
         path: "404",

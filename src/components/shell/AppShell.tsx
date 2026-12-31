@@ -29,6 +29,7 @@ export function AppShell() {
     normalizedPath === "/" ||
     normalizedPath === "/assets" ||
     normalizedPath === "/traffic" ||
+    normalizedPath === "/ssh" ||
     normalizedPath.startsWith("/server/");
   const isCheckingAccess =
     isDataRoute &&
