@@ -33,6 +33,8 @@ type EventItem = {
   method: string;
   fp?: string;
   is_new_ip: number;
+  is_local?: number;
+  country?: string;
 };
 
 async function getJson<T>(path: string): Promise<T> {
@@ -109,7 +111,7 @@ export function SshGuard() {
         getJson<Overview>(`/api/ssh/overview?hours=${hours}`),
         getJson<{ items: TopItem[] }>(`/api/ssh/top?by=ip&limit=10&hours=${hours}`),
         getJson<{ items: TopItem[] }>(`/api/ssh/top?by=user&limit=10&hours=${hours}`),
-        getJson<{ events: EventItem[] }>("/api/ssh/events?limit=50"),
+        getJson<{ events: EventItem[] }>("/api/ssh/events?limit=100"),
       ]);
       setOverview(o);
       setTopIps(ips.items || []);
@@ -298,6 +300,7 @@ export function SshGuard() {
                 <th className="pb-2 font-medium">Máy</th>
                 <th className="pb-2 font-medium">User</th>
                 <th className="pb-2 font-medium">IP</th>
+                <th className="pb-2 font-medium">Quốc gia</th>
                 <th className="pb-2 font-medium">Method</th>
               </tr>
             </thead>
@@ -311,12 +314,13 @@ export function SshGuard() {
                   <td className="py-1.5">{nameOf(ev.server_id)}</td>
                   <td className="py-1.5 font-mono">{ev.user}</td>
                   <td className="py-1.5 font-mono">{ev.ip}</td>
+                  <td className="py-1.5">{ev.country === "LOCAL" ? "Tailnet" : ev.country || "—"}</td>
                   <td className="py-1.5">{ev.method}</td>
                 </tr>
               ))}
               {events.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-4 text-center text-[var(--text-tertiary)]">
+                  <td colSpan={6} className="py-4 text-center text-[var(--text-tertiary)]">
                     Chưa có login nào
                   </td>
                 </tr>
